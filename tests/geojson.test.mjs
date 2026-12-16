@@ -9,7 +9,6 @@ test('GeoJSON is a valid feature collection', () => {
   assert.equal(geojson.type, 'FeatureCollection')
   assert.ok(geojson.features.length > 6000)
 })
-
 test('Wankhede Stadium feature is present', () => {
   const stadium = geojson.features.find(feature =>
     feature.properties?.name === 'Wankhede Stadium'
