@@ -126,14 +126,162 @@ function extractBuildings(features: any[]) {
   return result
 }
 
+type StyleKey = 'commercial' | 'heritage' | 'civic' | 'residential' | 'urban'
+
+type StyleSpec = {
+  wallBg: string
+  bandColor: string
+  frameColor: string
+  glassColor: string
+  glassHighlight: string
+  roofColor: string
+  roughness: number
+  metalness: number
+}
+
+const BUILDING_STYLES: Record<StyleKey, StyleSpec> = {
+  commercial: {
+    wallBg: '#466178',
+    bandColor: '#2d4152',
+    frameColor: '#7b98b0',
+    glassColor: '#1d3549',
+    glassHighlight: '#5ca4c9',
+    roofColor: '#4b5563',
+    roughness: 0.42,
+    metalness: 0.35,
+  },
+  heritage: {
+    wallBg: '#bf7956',
+    bandColor: '#9e5d3f',
+    frameColor: '#e5ccb3',
+    glassColor: '#26211e',
+    glassHighlight: '#6b584b',
+    roofColor: '#7c5c4a',
+    roughness: 0.85,
+    metalness: 0.04,
+  },
+  civic: {
+    wallBg: '#c2a165',
+    bandColor: '#9e8049',
+    frameColor: '#eadbc0',
+    glassColor: '#232c36',
+    glassHighlight: '#5b7285',
+    roofColor: '#69645b',
+    roughness: 0.78,
+    metalness: 0.08,
+  },
+  residential: {
+    wallBg: '#c78c6d',
+    bandColor: '#a66d50',
+    frameColor: '#e8ddd1',
+    glassColor: '#222d38',
+    glassHighlight: '#537187',
+    roofColor: '#6e655f',
+    roughness: 0.84,
+    metalness: 0.03,
+  },
+  urban: {
+    wallBg: '#9aa694',
+    bandColor: '#7b8775',
+    frameColor: '#dde3da',
+    glassColor: '#212e38',
+    glassHighlight: '#55758a',
+    roofColor: '#5e646b',
+    roughness: 0.82,
+    metalness: 0.05,
+  },
+}
+
+function classifyStyle(building: Building): StyleKey {
+  const cat = building.category.toLowerCase()
+  if (/commercial|office/.test(cat)) return 'commercial'
+  if (/college|school|university|hospital|train_station|public/.test(cat)) return 'heritage'
+  if (/government|townhall|police|hotel/.test(cat)) return 'civic'
+  if (/apartments|residential/.test(cat)) return 'residential'
+  const bucket = deterministicHash(building.id) % 3
+  return bucket === 0 ? 'residential' : bucket === 1 ? 'urban' : 'commercial'
+}
+
+function createFacadeTexture(spec: StyleSpec): THREE.CanvasTexture {
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')!
+
+  // Base wall
+  ctx.fillStyle = spec.wallBg
+  ctx.fillRect(0, 0, size, size)
+
+  // Subtle vertical plaster/panel variation
+  ctx.fillStyle = 'rgba(255,255,255,0.04)'
+  for (let x = 0; x < size; x += 32) {
+    if ((x / 32) % 2 === 0) ctx.fillRect(x, 0, 16, size)
+  }
+
+  // 4 floors x 4 window columns per 12m x 12m tile
+  const cols = 4
+  const rows = 4
+  const cellW = size / cols
+  const cellH = size / rows
+
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * cellH
+    // Horizontal floor slab / cornice band
+    ctx.fillStyle = spec.bandColor
+    ctx.fillRect(0, y0, size, 7)
+
+    for (let c = 0; c < cols; c++) {
+      const x0 = c * cellW
+      const padX = 11
+      const padTop = 14
+      const winW = cellW - padX * 2
+      const winH = cellH - padTop - 10
+
+      // Window outer frame / sill
+      ctx.fillStyle = spec.frameColor
+      ctx.fillRect(x0 + padX - 2, y0 + padTop - 2, winW + 4, winH + 4)
+
+      // Dark glass pane
+      ctx.fillStyle = spec.glassColor
+      ctx.fillRect(x0 + padX, y0 + padTop, winW, winH)
+
+      // Subtle sky reflection gradient inside glass
+      ctx.fillStyle = spec.glassHighlight
+      ctx.globalAlpha = 0.28
+      ctx.fillRect(x0 + padX + 2, y0 + padTop + 2, winW - 4, winH * 0.42)
+      ctx.globalAlpha = 1
+
+      // Center mullion
+      ctx.fillStyle = spec.frameColor
+      ctx.fillRect(x0 + padX + winW * 0.5 - 1, y0 + padTop, 2, winH)
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(1 / 12, 1 / 12)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+function buildingTint(building: Building): THREE.Color {
+  const tints = ['#ffffff', '#f5eee6', '#ebf0f5', '#f2e8df', '#e8ede6']
+  return new THREE.Color(tints[deterministicHash(building.id) % tints.length])
+}
+
 function buildBuildingGeometry(buildings: Building[]) {
-  const geometries: THREE.BufferGeometry[] = []
-  const frameData: MatrixData[] = []
-  const glassData: MatrixData[] = []
-  const slabData: MatrixData[] = []
-  const balconyData: MatrixData[] = []
+  const buckets: Record<StyleKey, THREE.BufferGeometry[]> = {
+    commercial: [],
+    heritage: [],
+    civic: [],
+    residential: [],
+    urban: [],
+  }
   const tankData: MatrixData[] = []
-  const palette = ['#e1d8c8', '#d2cbc0', '#c8c6bd', '#e4dfd4', '#b9c1c2', '#d0c3b4', '#d7d0c2']
+
   for (const building of buildings) {
     const featureShape = makeShape([building.polygon.map(([x, z]) => [
       STADIUM.lon + x / (111320 * Math.cos(STADIUM.lat * Math.PI / 180)),
@@ -142,73 +290,58 @@ function buildBuildingGeometry(buildings: Building[]) {
     if (!featureShape) continue
     const geometry = new THREE.ExtrudeGeometry(featureShape, { depth: building.height, bevelEnabled: false, curveSegments: 1 })
     geometry.rotateX(-Math.PI / 2)
-    const color = new THREE.Color(palette[deterministicHash(building.id) % palette.length])
-    const colors = new Float32Array(geometry.attributes.position.count * 3)
-    for (let i = 0; i < colors.length; i += 3) {
-      colors[i] = color.r
-      colors[i + 1] = color.g
-      colors[i + 2] = color.b
+
+    const tint = buildingTint(building)
+    const pos = geometry.attributes.position
+    const colors = new Float32Array(pos.count * 3)
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i)
+      const shade = 0.86 + 0.14 * Math.min(1, y / Math.max(4, building.height))
+      colors[i * 3] = Math.min(1, tint.r * shade)
+      colors[i * 3 + 1] = Math.min(1, tint.g * shade)
+      colors[i * 3 + 2] = Math.min(1, tint.b * shade)
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    geometries.push(geometry)
+    buckets[classifyStyle(building)].push(geometry)
 
-    const ring = building.polygon
-    const floors = Math.min(building.levels, 12)
-    let longestEdge = -1
-    let longestLength = 0
-    let edgeBase = [0, 0]
-    let edgeVector = [0, 0]
-    let edgeNormal = [0, 0]
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i]
-      const b = ring[(i + 1) % ring.length]
+    if (building.levels >= 3 && building.polygon.length >= 3) {
+      const a = building.polygon[0]
+      const b = building.polygon[1]
       const dx = b[0] - a[0], dz = b[1] - a[1]
-      const length = Math.hypot(dx, dz)
-      if (length > longestLength) {
-        longestEdge = i
-        longestLength = length
-        edgeBase = a
-        edgeVector = [dx / (length || 1), dz / (length || 1)]
-        edgeNormal = [edgeVector[1], -edgeVector[0]]
+      const len = Math.hypot(dx, dz)
+      if (len > 8) {
+        const yaw = Math.atan2(-dz, dx)
+        const position = new THREE.Vector3((a[0] + b[0]) / 2, building.height + 0.65, (a[1] + b[1]) / 2)
+        tankData.push({ position, rotation: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw), scale: new THREE.Vector3(2.2, 1.3, 2.2) })
       }
-      if (length < 7) continue
-      const yaw = Math.atan2(-dz, dx)
-      const normal = [dz / length, -dx / length]
-      const windows = Math.min(16, Math.floor(length / 4.4))
-      for (let floor = 0; floor < floors; floor++) {
-        const baseY = floor * 3.2 + 0.6
-        if (floor > 0) {
-          slabData.push({
-            position: new THREE.Vector3((a[0] + b[0]) / 2 + normal[0] * 0.1, baseY, (a[1] + b[1]) / 2 + normal[1] * 0.1),
-            rotation: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw),
-            scale: new THREE.Vector3(length, 0.14, 0.28),
-          })
-        }
-        for (let col = 0; col < windows; col++) {
-          const along = (col + 0.5) * length / windows
-          const position = new THREE.Vector3(a[0] + dx * along / length + normal[0] * 0.11, baseY + 1.5, a[1] + dz * along / length + normal[1] * 0.11)
-          const rotation = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw)
-          frameData.push({ position, rotation, scale: new THREE.Vector3(1.62, 1.48, 0.18) })
-          glassData.push({ position: position.clone().add(new THREE.Vector3(normal[0] * 0.1, 0, normal[1] * 0.1)), rotation, scale: new THREE.Vector3(1.29, 1.16, 0.1) })
-          if (i === longestEdge && building.levels > 3 && floor > 0 && col % 3 === 1) {
-            balconyData.push({ position: position.clone().add(new THREE.Vector3(normal[0] * 0.55, -0.75, normal[1] * 0.55)), rotation, scale: new THREE.Vector3(2.5, 0.16, 1.15) })
-          }
-        }
-      }
-    }
-    if (longestLength > 10 && floors >= 3) {
-      const [x, z] = edgeBase
-      const [dx, dz] = edgeVector
-      const [nx, nz] = edgeNormal
-      const along = longestLength * 0.5
-      const yaw = Math.atan2(-dz, dx)
-      const position = new THREE.Vector3(x + dx * along + nx * 0.14, building.height + 0.7, z + dz * along + nz * 0.14)
-      tankData.push({ position, rotation: new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw), scale: new THREE.Vector3(2.6, 1.8, 2.6) })
     }
   }
-  const merged = (geometries.length ? mergeGeometries(geometries, false) : null) ?? new THREE.BufferGeometry()
-  geometries.forEach(geometry => geometry.dispose())
-  return { merged, frameData, glassData, slabData, balconyData, tankData }
+
+  const mergedByStyle = (Object.keys(buckets) as StyleKey[]).map(style => {
+    const list = buckets[style]
+    const merged = list.length ? mergeGeometries(list, true) : null
+    list.forEach(g => g.dispose())
+    if (merged) {
+      // Collapse per-building groups into 2 clean material groups: 0 = roof caps, 1 = side walls
+      const capIndices: number[] = []
+      const wallIndices: number[] = []
+      const indexAttr = merged.getIndex()
+      const arr = indexAttr?.array
+      for (const grp of merged.groups) {
+        const target = grp.materialIndex === 0 ? capIndices : wallIndices
+        for (let i = grp.start; i < grp.start + grp.count; i++) {
+          target.push(arr ? arr[i] : i)
+        }
+      }
+      merged.setIndex([...capIndices, ...wallIndices])
+      merged.clearGroups()
+      merged.addGroup(0, capIndices.length, 0)
+      merged.addGroup(capIndices.length, wallIndices.length, 1)
+    }
+    return { style, geometry: merged ?? new THREE.BufferGeometry() }
+  })
+
+  return { mergedByStyle, tankData }
 }
 
 function makeRoadGeometry(features: any[]) {
@@ -317,25 +450,55 @@ function Instances({ data, color }: { data: MatrixData[]; color: string }) {
   const mat = useMemo(() => new THREE.MeshStandardMaterial({ color, roughness: isGlass ? 0.3 : 0.85, metalness: isGlass ? 0.45 : 0.02 }), [color, isGlass])
   useEffect(() => () => mat.dispose(), [mat])
   if (!data.length) return null
-  return <instancedMesh ref={ref} args={[BOX, mat, data.length]} castShadow receiveShadow frustumCulled={false} />
+  return <instancedMesh ref={ref} args={[BOX, mat, data.length]} frustumCulled={false} />
 }
 
 function Buildings({ buildings, visible }: { buildings: Building[]; visible: boolean }) {
   const geometryData = useMemo(() => buildBuildingGeometry(buildings), [buildings])
-  useEffect(() => () => geometryData.merged.dispose(), [geometryData])
+  const styleMaterials = useMemo(() => {
+    const map = {} as Record<StyleKey, { tex: THREE.CanvasTexture; mats: [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial] }>
+    for (const style of Object.keys(BUILDING_STYLES) as StyleKey[]) {
+      const spec = BUILDING_STYLES[style]
+      const tex = createFacadeTexture(spec)
+      const roofMat = new THREE.MeshStandardMaterial({ color: spec.roofColor, roughness: 0.92, metalness: 0.04 })
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        vertexColors: true,
+        roughness: spec.roughness,
+        metalness: spec.metalness,
+      })
+      map[style] = { tex, mats: [roofMat, wallMat] }
+    }
+    return map
+  }, [])
+
+  useEffect(() => () => {
+    geometryData.mergedByStyle.forEach(item => item.geometry.dispose())
+  }, [geometryData])
+
+  useEffect(() => () => {
+    Object.values(styleMaterials).forEach(({ tex, mats }) => {
+      tex.dispose()
+      mats[0].dispose()
+      mats[1].dispose()
+    })
+  }, [styleMaterials])
+
   if (!visible) return null
   return (
     <group name="osm-procedural-buildings">
-      {geometryData.merged.attributes.position?.count ? (
-        <mesh geometry={geometryData.merged} castShadow receiveShadow>
-          <meshStandardMaterial vertexColors roughness={0.88} />
-        </mesh>
-      ) : null}
-      <MakeInstances data={geometryData.frameData} color="#c5beb1" />
-      <MakeInstances data={geometryData.glassData} color="#344755" />
-      <MakeInstances data={geometryData.slabData} color="#d1c9bb" />
-      <MakeInstances data={geometryData.balconyData} color="#aaa69d" />
-      <MakeInstances data={geometryData.tankData} color="#807c73" />
+      {geometryData.mergedByStyle.map(({ style, geometry }) =>
+        geometry.attributes.position?.count ? (
+          <mesh
+            key={style}
+            geometry={geometry}
+            material={styleMaterials[style].mats}
+            castShadow
+            receiveShadow
+          />
+        ) : null,
+      )}
+      <MakeInstances data={geometryData.tankData} color="#64748b" />
     </group>
   )
 }
@@ -410,11 +573,11 @@ function Trees({ features, visible }: { features: any[]; visible: boolean }) {
   const trunks = useRef<THREE.InstancedMesh>(null)
   const crowns = useRef<THREE.InstancedMesh>(null)
   const trunkGeometry = useMemo(() => {
-    const geometry = new THREE.CylinderGeometry(0.22, 0.36, 4.2, 7)
+    const geometry = new THREE.CylinderGeometry(0.22, 0.36, 4.2, 5)
     geometry.translate(0, 2.1, 0)
     return geometry
   }, [])
-  const crownGeometry = useMemo(() => new THREE.IcosahedronGeometry(2.5, 1), [])
+  const crownGeometry = useMemo(() => new THREE.IcosahedronGeometry(2.5, 0), [])
   const trunkMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#584637', roughness: 1 }), [])
   const crownMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#55724a', roughness: 0.96, flatShading: true }), [])
   useLayoutEffect(() => {
@@ -444,8 +607,8 @@ function Trees({ features, visible }: { features: any[]; visible: boolean }) {
   if (!visible || !trees.length) return null
   return (
     <group name="osm-tree-instances">
-      <instancedMesh ref={trunks} args={[trunkGeometry, trunkMaterial, trees.length]} castShadow frustumCulled={false} />
-      <instancedMesh ref={crowns} args={[crownGeometry, crownMaterial, trees.length]} castShadow receiveShadow frustumCulled={false} />
+      <instancedMesh ref={trunks} args={[trunkGeometry, trunkMaterial, trees.length]} frustumCulled={false} />
+      <instancedMesh ref={crowns} args={[crownGeometry, crownMaterial, trees.length]} frustumCulled={false} />
     </group>
   )
 }
@@ -584,22 +747,35 @@ function Landmarks({ destinations, layers, selected, onSelect }: {
 }
 
 function RouteRibbon({ route }: { route: [number, number][] }) {
-  const points = route.map(([lon, lat]) => {
-    const [x, z] = project(lon, lat)
-    return new THREE.Vector3(x, 0.85, z)
-  })
+  const points = useMemo(
+    () =>
+      route.map(([lon, lat]) => {
+        const [x, z] = project(lon, lat)
+        return new THREE.Vector3(x, 1.15, z)
+      }),
+    [route],
+  )
+  const corePoints = useMemo(
+    () => points.map(p => new THREE.Vector3(p.x, 1.32, p.z)),
+    [points],
+  )
   if (points.length < 2) return null
+  const start = points[0]
+  const end = points[points.length - 1]
   return (
-    <group>
-      <Line points={points} color="#38bdf8" lineWidth={6} depthTest={false} />
-      <mesh position={points[0]}>
-        <sphereGeometry args={[2.2, 16, 12]} />
-        <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.5} />
+    <group name="gps-walking-route">
+      <Line points={points} color="#0369a1" lineWidth={11} transparent opacity={0.9} depthTest={false} renderOrder={9} />
+      <Line points={corePoints} color="#38bdf8" lineWidth={6} depthTest={false} renderOrder={10} />
+      <mesh position={[start.x, 2.2, start.z]}>
+        <cylinderGeometry args={[2.2, 2.2, 1.2, 20]} />
+        <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.7} />
       </mesh>
-      <mesh position={points[points.length - 1]}>
-        <sphereGeometry args={[2.8, 20, 16]} />
-        <meshStandardMaterial color="#ef4444" emissive="#b91c1c" emissiveIntensity={0.5} />
+      <DomLabel position={[start.x, 7.5, start.z]} text="START" className="map-label route-start-label" distanceFactor={130} />
+      <mesh position={[end.x, 2.6, end.z]}>
+        <cylinderGeometry args={[2.6, 2.6, 1.4, 20]} />
+        <meshStandardMaterial color="#ef4444" emissive="#b91c1c" emissiveIntensity={0.7} />
       </mesh>
+      <DomLabel position={[end.x, 8.5, end.z]} text="DESTINATION" className="map-label route-end-label" distanceFactor={130} />
     </group>
   )
 }

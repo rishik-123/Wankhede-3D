@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import TwinScene from './components/TwinScene'
 import { getDestinations, project, STADIUM, unproject } from './geo'
 import { buildLocalRoute, buildStepsFromPoints, requestWalkingRoute } from './routing'
@@ -41,13 +41,11 @@ function Icon({ name, className = 'icon' }: { name: string; className?: string }
   }
 }
 
-function Minimap({
+const Minimap = memo(function Minimap({
   features,
   destinations,
   route,
   gps,
-  cameraPos,
-  headingDeg,
   selectedId,
   visible,
   expanded,
@@ -59,8 +57,6 @@ function Minimap({
   destinations: Destination[]
   route: RouteResult | null
   gps: GpsFix | null
-  cameraPos: [number, number]
-  headingDeg: number
   selectedId: string | null
   visible: boolean
   expanded: boolean
@@ -68,6 +64,19 @@ function Minimap({
   toggleExpanded: () => void
   select: (destination: Destination) => void
 }) {
+  const [cam, setCam] = useState<{ lon: number; lat: number; heading: number }>({
+    lon: STADIUM.lon,
+    lat: STADIUM.lat,
+    heading: 0,
+  })
+  useEffect(() => {
+    const onCam = (e: Event) => {
+      const d = (e as CustomEvent<{ lon: number; lat: number; heading: number }>).detail
+      if (d) setCam(d)
+    }
+    window.addEventListener('twin-camera', onCam)
+    return () => window.removeEventListener('twin-camera', onCam)
+  }, [])
   const width = expanded ? 320 : 196
   const height = expanded ? 260 : 158
   const bounds = { minX: -1450, maxX: 1450, minZ: -1450, maxZ: 1450 }
@@ -120,7 +129,7 @@ function Minimap({
       return `${index ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`
     })
     .join(' ')
-  const player = gps ? screenPoint(gps.lon, gps.lat) : screenPoint(cameraPos[0], cameraPos[1])
+  const player = gps ? screenPoint(gps.lon, gps.lat) : screenPoint(cam.lon, cam.lat)
 
   return (
     <div className={`minimap ${expanded ? 'expanded' : ''}`}>
@@ -174,13 +183,37 @@ function Minimap({
           )
         })}
         {player && (
-          <g transform={`translate(${player[0]}, ${player[1]}) rotate(${headingDeg})`}>
+          <g transform={`translate(${player[0]}, ${player[1]}) rotate(${cam.heading})`}>
             <polygon points="0,-9 5,4 0,1 -5,4" fill={gps ? '#22c55e' : '#38bdf8'} opacity="0.9" />
             <circle r="3.5" fill={gps ? '#22c55e' : '#38bdf8'} stroke="#ffffff" strokeWidth="1.5" />
           </g>
         )}
       </svg>
     </div>
+  )
+})
+
+function CompassButton({ onReset }: { onReset: () => void }) {
+  const [heading, setHeading] = useState(0)
+  useEffect(() => {
+    const onCam = (e: Event) => {
+      const d = (e as CustomEvent<{ heading: number }>).detail
+      if (d) setHeading(d.heading)
+    }
+    window.addEventListener('twin-camera', onCam)
+    return () => window.removeEventListener('twin-camera', onCam)
+  }, [])
+  return (
+    <button
+      type="button"
+      className="compass-btn"
+      onClick={onReset}
+      title="Compass (Click to Reset North & Overview)"
+    >
+      <span style={{ transform: `rotate(${-heading}deg)`, display: 'flex' }}>
+        <Icon name="compass" className="icon-md rose" />
+      </span>
+    </button>
   )
 }
 
@@ -205,8 +238,7 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [minimapVisible, setMinimapVisible] = useState(true)
   const [minimapExpanded, setMinimapExpanded] = useState(false)
-  const [headingDeg, setHeadingDeg] = useState(0)
-  const [cameraPos, setCameraPos] = useState<[number, number]>([STADIUM.lon, STADIUM.lat])
+  const cameraPosRef = useRef<[number, number]>([STADIUM.lon, STADIUM.lat])
   const [walkTarget, setWalkTarget] = useState<{ lon: number; lat: number; id: number } | null>(null)
   const [cameraAction, setCameraAction] = useState<{ kind: 'zoomIn' | 'zoomOut' | 'reset'; id: number } | null>(null)
   const [layers, setLayers] = useState<LayersState>({
@@ -219,6 +251,15 @@ export default function App() {
   const watchId = useRef<number | null>(null)
   const searchCardRef = useRef<HTMLDivElement | null>(null)
   const routeAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const onCam = (e: Event) => {
+      const d = (e as CustomEvent<{ lon: number; lat: number }>).detail
+      if (d) cameraPosRef.current = [d.lon, d.lat]
+    }
+    window.addEventListener('twin-camera', onCam)
+    return () => window.removeEventListener('twin-camera', onCam)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -329,7 +370,7 @@ export default function App() {
     const dest = destinations.find(d => d.id === dId) ?? destinations[0]
     if (!dest) return
 
-    let startLonLat: [number, number] = cameraPos
+    let startLonLat: [number, number] = cameraPosRef.current
     if (oId === 'gps-location' && gps) {
       startLonLat = [gps.lon, gps.lat]
     } else if (oId !== 'current-position' && oId !== 'gps-location') {
@@ -398,7 +439,7 @@ export default function App() {
     } finally {
       setRouteLoading(false)
     }
-  }, [routeOriginId, routeDestId, destinations, cameraPos, gps, features])
+  }, [routeOriginId, routeDestId, destinations, gps, features])
 
   const camera = (kind: 'zoomIn' | 'zoomOut' | 'reset') =>
     setCameraAction(previous => ({ kind, id: (previous?.id ?? 0) + 1 }))
@@ -435,6 +476,8 @@ export default function App() {
     void calculateRoute(routeOriginId, dest.id)
   }
 
+  const handleSelectDest = useCallback((dest: Destination) => pickDestination(dest, true), [pickDestination])
+
   return (
     <main className="app-shell">
       <TwinScene
@@ -447,9 +490,7 @@ export default function App() {
         layers={layers}
         cameraAction={cameraAction}
         walkTarget={walkTarget}
-        onSelectDestination={dest => pickDestination(dest, true)}
-        onHeadingChange={setHeadingDeg}
-        onCameraPosChange={setCameraPos}
+        onSelectDestination={handleSelectDest}
       />
 
       {loadError && <div className="load-error">Map data error: {loadError}</div>}
@@ -843,16 +884,7 @@ export default function App() {
 
       {/* Bottom-Right Google Maps-style Zoom, Compass, Reset, Fullscreen */}
       <div className="bottom-right-controls">
-        <button
-          type="button"
-          className="compass-btn"
-          onClick={reset}
-          title="Compass (Click to Reset North & Overview)"
-        >
-          <span style={{ transform: `rotate(${-headingDeg}deg)`, display: 'flex' }}>
-            <Icon name="compass" className="icon-md rose" />
-          </span>
-        </button>
+        <CompassButton onReset={reset} />
 
         {mode === 'aerial' && (
           <div className="zoom-stack">
@@ -910,14 +942,12 @@ export default function App() {
         destinations={destinations}
         route={route}
         gps={gps}
-        cameraPos={cameraPos}
-        headingDeg={headingDeg}
         selectedId={selected?.id ?? null}
         visible={minimapVisible}
         expanded={minimapExpanded}
         toggleVisible={() => setMinimapVisible(v => !v)}
         toggleExpanded={() => setMinimapExpanded(v => !v)}
-        select={dest => pickDestination(dest)}
+        select={handleSelectDest}
       />
     </main>
   )

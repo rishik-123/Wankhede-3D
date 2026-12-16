@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { memo, Suspense, useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Html, OrbitControls, PointerLockControls, Sky, useGLTF, useProgress } from '@react-three/drei'
 import * as THREE from 'three'
@@ -27,8 +27,6 @@ type Props = {
   cameraAction: { kind: 'zoomIn' | 'zoomOut' | 'reset'; id: number } | null
   walkTarget: { lon: number; lat: number; id: number } | null
   onSelectDestination: (dest: Destination) => void
-  onHeadingChange?: (deg: number) => void
-  onCameraPosChange?: (lonLat: [number, number]) => void
 }
 
 function StadiumModel({ visible }: { visible: boolean }) {
@@ -79,17 +77,15 @@ const DIR_TMP = new THREE.Vector3()
 function CameraRig({
   mode,
   selected,
+  route,
   cameraAction,
   walkTarget,
-  onHeadingChange,
-  onCameraPosChange,
 }: {
   mode: ViewMode
   selected: Destination | null
+  route: [number, number][] | null
   cameraAction: Props['cameraAction']
   walkTarget: Props['walkTarget']
-  onHeadingChange?: (deg: number) => void
-  onCameraPosChange?: (lonLat: [number, number]) => void
 }) {
   const { camera } = useThree()
   const controls = useRef<any>(null)
@@ -98,6 +94,7 @@ function CameraRig({
   const flying = useRef(false)
   const lastHeading = useRef(0)
   const lastPos = useRef<[number, number]>([0, 0])
+  const lastEmit = useRef(0)
   const destination = selected ? project(selected.lon, selected.lat) : [0, 0]
 
   useEffect(() => {
@@ -120,6 +117,24 @@ function CameraRig({
   }, [mode, selected, walkTarget, camera])
 
   useEffect(() => {
+    if (mode !== 'aerial' || !route || route.length < 2) return
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity
+    for (const [lon, lat] of route) {
+      const [x, z] = project(lon, lat)
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (z < minZ) minZ = z
+      if (z > maxZ) maxZ = z
+    }
+    const cx = (minX + maxX) / 2
+    const cz = (minZ + maxZ) / 2
+    const span = Math.max(220, Math.hypot(maxX - minX, maxZ - minZ))
+    target.current.set(cx, 6, cz)
+    cameraGoal.current.set(cx + span * 0.55, span * 0.95, cz + span * 0.72)
+    flying.current = true
+  }, [route, mode])
+
+  useEffect(() => {
     const orbit = controls.current
     if (!orbit || !cameraAction) return
     if (cameraAction.kind === 'reset') {
@@ -136,29 +151,30 @@ function CameraRig({
     orbit.update()
   }, [cameraAction, camera])
 
-  useFrame((_, delta) => {
-    camera.getWorldDirection(DIR_TMP)
-    const heading = ((Math.atan2(DIR_TMP.x, -DIR_TMP.z) * 180) / Math.PI + 360) % 360
-    if (Math.abs(heading - lastHeading.current) > 1.5) {
-      lastHeading.current = heading
-      onHeadingChange?.(Math.round(heading))
+  useFrame((state, delta) => {
+    const now = state.clock.elapsedTime
+    if (now - lastEmit.current > 0.12) {
+      lastEmit.current = now
+      camera.getWorldDirection(DIR_TMP)
+      const heading = ((Math.atan2(DIR_TMP.x, -DIR_TMP.z) * 180) / Math.PI + 360) % 360
+      const posX = mode === 'street' ? camera.position.x : (controls.current?.target?.x ?? 0)
+      const posZ = mode === 'street' ? camera.position.z : (controls.current?.target?.z ?? 0)
+      if (Math.abs(heading - lastHeading.current) > 2 || Math.hypot(posX - lastPos.current[0], posZ - lastPos.current[1]) > 4) {
+        lastHeading.current = Math.round(heading)
+        lastPos.current = [posX, posZ]
+        const [lon, lat] = unproject(posX, posZ)
+        window.dispatchEvent(new CustomEvent('twin-camera', { detail: { heading: lastHeading.current, lon, lat } }))
+      }
     }
 
-    const posX = mode === 'street' ? camera.position.x : (controls.current?.target?.x ?? 0)
-    const posZ = mode === 'street' ? camera.position.z : (controls.current?.target?.z ?? 0)
-    if (Math.hypot(posX - lastPos.current[0], posZ - lastPos.current[1]) > 2) {
-      lastPos.current = [posX, posZ]
-      onCameraPosChange?.(unproject(posX, posZ))
-    }
-
-    if (!controls.current || mode !== 'aerial') return
-    const alpha = 1 - Math.exp(-delta * (flying.current ? 2.4 : 2.8))
+    if (!controls.current || mode !== 'aerial' || !flying.current) return
+    const alpha = 1 - Math.exp(-delta * 2.6)
     controls.current.target.lerp(target.current, alpha)
-    if (flying.current) {
-      camera.position.lerp(cameraGoal.current, alpha)
-      if (camera.position.distanceTo(cameraGoal.current) < 0.8) flying.current = false
-      controls.current.update()
+    camera.position.lerp(cameraGoal.current, alpha)
+    if (camera.position.distanceTo(cameraGoal.current) < 0.8 && controls.current.target.distanceTo(target.current) < 0.8) {
+      flying.current = false
     }
+    controls.current.update()
   })
 
   return (
@@ -211,7 +227,7 @@ function AssetLoader() {
   )
 }
 
-export default function TwinScene(props: Props) {
+export default memo(function TwinScene(props: Props) {
   const features = props.geojson?.features ?? []
   const buildings = useMemo(() => extractBuildings(features), [features])
   const stadiumDest = useMemo(
@@ -222,18 +238,30 @@ export default function TwinScene(props: Props) {
   return (
     <Canvas
       shadows
-      dpr={[1, 1.35]}
-      gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+      dpr={[1, 1.25]}
+      gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.94 }}
       camera={{ position: [390, 590, 540], fov: 44, near: 0.1, far: 5000 }}
       onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFSoftShadowMap }}
     >
       <color attach="background" args={['#9db8c6']} />
-      <fog attach="fog" args={['#c4c9c4', 1000, 3200]} />
+      <fog attach="fog" args={['#c4c9c4', 1100, 3400]} />
       <Sky sunPosition={[170, 105, 100]} turbidity={5} rayleigh={0.9} mieCoefficient={0.004} />
-      <ambientLight intensity={0.62} />
-      <hemisphereLight args={['#f5f8ff', '#897f68', 0.9]} />
-      <directionalLight position={[230, 310, 170]} intensity={2.2} color="#fff4e3" castShadow shadow-mapSize={[2048, 2048]} />
-      <directionalLight position={[-160, 120, -130]} intensity={0.55} color="#dcecff" />
+      <ambientLight intensity={0.48} />
+      <hemisphereLight args={['#eef4ff', '#7d735e', 0.65]} />
+      <directionalLight
+        position={[230, 310, 170]}
+        intensity={1.55}
+        color="#fff2de"
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+        shadow-camera-left={-900}
+        shadow-camera-right={900}
+        shadow-camera-top={900}
+        shadow-camera-bottom={-900}
+        shadow-camera-near={50}
+        shadow-camera-far={1600}
+      />
+      <directionalLight position={[-160, 120, -130]} intensity={0.4} color="#dcecff" />
       <Suspense fallback={null}>
         <AssetLoader />
         <Ground features={features} visible={props.layers.green} />
@@ -259,12 +287,11 @@ export default function TwinScene(props: Props) {
         <CameraRig
           mode={props.mode}
           selected={props.selected}
+          route={props.route}
           cameraAction={props.cameraAction}
           walkTarget={props.walkTarget}
-          onHeadingChange={props.onHeadingChange}
-          onCameraPosChange={props.onCameraPosChange}
         />
       </Suspense>
     </Canvas>
   )
-}
+})
