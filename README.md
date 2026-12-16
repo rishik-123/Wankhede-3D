@@ -61,3 +61,4 @@ blender --background --python tools\wankhede_interior_generator.py
 - Local routing is based on OSM road/footway geometry and is not a complete pedestrian or transit network.
 - GraphHopper is prepared but requires server-side credentials and implementation.
 - AR camera navigation is documented as a foundation only until tested on supported real mobile hardware.
+"# wankhede-stadium-3d-digital-twin" 
