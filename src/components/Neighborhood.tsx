@@ -809,7 +809,8 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
     if (pressed.has('KeyD') || pressed.has('ArrowRight')) move.sub(right)
     if (pressed.has('KeyA') || pressed.has('ArrowLeft')) move.add(right)
     if (!move.lengthSq()) return
-    move.normalize().multiplyScalar((pressed.has('ShiftLeft') ? 12 : 5) * Math.min(delta, 0.05))
+    const sprint = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
+    move.normalize().multiplyScalar((sprint ? 40 : 18) * Math.min(delta, 0.05))
     const nextX = camera.position.x + move.x
     const nextZ = camera.position.z + move.z
     if (Math.abs(nextX) > 1480 || Math.abs(nextZ) > 1480) return

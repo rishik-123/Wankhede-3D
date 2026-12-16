@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CameraNavigation, CameraNavigationSetup, type PhoneStartPosition } from './components/CameraNavigation'
 import TwinScene from './components/TwinScene'
-import { getDestinations, project, STADIUM, unproject } from './geo'
+import { getDestinations, haversineMeters, project, STADIUM, unproject } from './geo'
 import { buildLocalRoute, buildStepsFromPoints, requestWalkingRoute } from './routing'
 import type { Destination, GpsFix, LayersState, RouteResult, ViewMode } from './types'
 
@@ -28,6 +29,7 @@ function Icon({ name, className = 'icon' }: { name: string; className?: string }
     case 'gps': return <svg {...props}><polygon points="3 11 22 2 13 21 11 13 3 11" /></svg>
     case 'layers': return <svg {...props}><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></svg>
     case 'help': return <svg {...props}><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></svg>
+    case 'camera': return <svg {...props}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></svg>
     case 'compass': return <svg {...props}><circle cx="12" cy="12" r="10" /><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="currentColor" stroke="none" /></svg>
     case 'plus': return <svg {...props}><path d="M5 12h14" /><path d="M12 5v14" /></svg>
     case 'minus': return <svg {...props}><path d="M5 12h14" /></svg>
@@ -236,6 +238,12 @@ export default function App() {
   const [routeError, setRouteError] = useState('')
   const [layersOpen, setLayersOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [arSetupOpen, setArSetupOpen] = useState(false)
+  const [arSession, setArSession] = useState<{
+    destination: Destination
+    start: PhoneStartPosition
+    stream: MediaStream
+  } | null>(null)
   const [minimapVisible, setMinimapVisible] = useState(true)
   const [minimapExpanded, setMinimapExpanded] = useState(false)
   const cameraPosRef = useRef<[number, number]>([STADIUM.lon, STADIUM.lat])
@@ -391,11 +399,27 @@ export default function App() {
         { latitude: dest.lat, longitude: dest.lon },
         controller.signal,
       )
+      const fullPoints: [number, number][] = [...gh.points]
+      const startGap = haversineMeters(startLonLat, fullPoints[0])
+      const endGap = haversineMeters(fullPoints[fullPoints.length - 1], [dest.lon, dest.lat])
+      const steps = [...gh.steps]
+      if (startGap > 3) {
+        fullPoints.unshift(startLonLat)
+        steps.unshift({ instruction: 'Walk to nearest road', distanceMeters: Math.round(startGap) })
+      }
+      if (endGap > 3) {
+        fullPoints.push([dest.lon, dest.lat])
+        steps.push({ instruction: `Approach ${dest.name}`, distanceMeters: Math.round(endGap) })
+      }
+      let exactDistance = 0
+      for (let i = 1; i < fullPoints.length; i++) {
+        exactDistance += haversineMeters(fullPoints[i - 1], fullPoints[i])
+      }
       setRoute({
-        points: gh.points,
-        distance: gh.totalDistanceMeters,
+        points: fullPoints,
+        distance: Math.round(exactDistance),
         durationMs: gh.durationMs,
-        steps: gh.steps,
+        steps,
         source: 'graphhopper',
       })
       setDirectionsOpen(true)
@@ -421,13 +445,14 @@ export default function App() {
 
       const localPts = buildLocalRoute(startXZ, endXZ, lines)
       if (localPts) {
-        const distance = localPts.reduce(
-          (sum, pt, idx) => (idx ? sum + Math.hypot(pt[0] - localPts[idx - 1][0], pt[1] - localPts[idx - 1][1]) : sum),
-          0,
-        )
+        const lonLatPts = localPts.map(pt => unproject(pt[0], pt[1]))
+        let exactDistance = 0
+        for (let i = 1; i < lonLatPts.length; i++) {
+          exactDistance += haversineMeters(lonLatPts[i - 1], lonLatPts[i])
+        }
         setRoute({
-          points: localPts.map(pt => unproject(pt[0], pt[1])),
-          distance,
+          points: lonLatPts,
+          distance: Math.round(exactDistance),
           steps: buildStepsFromPoints(localPts),
           source: 'local',
         })
@@ -654,7 +679,11 @@ export default function App() {
               <div className="select-row">
                 <select
                   value={routeOriginId}
-                  onChange={e => setRouteOriginId(e.target.value)}
+                  onChange={e => {
+                    const nextOrigin = e.target.value
+                    setRouteOriginId(nextOrigin)
+                    void calculateRoute(nextOrigin, routeDestId)
+                  }}
                 >
                   <option value="current-position">Current Camera / Player Position</option>
                   {gps && <option value="gps-location">Live GPS ({gpsStatus})</option>}
@@ -785,15 +814,12 @@ export default function App() {
           </button>
           <button
             type="button"
-            className={gps ? 'active indigo' : ''}
-            onClick={() => {
-              setDirectionsOpen(true)
-              requestGps()
-            }}
-            title="Enable live GPS navigation"
+            className={arSetupOpen || arSession ? 'active indigo' : ''}
+            onClick={() => setArSetupOpen(true)}
+            title="AR Navigation using live camera and GPS"
           >
-            <Icon name="gps" className="icon-xs" />
-            <span>GPS Nav</span>
+            <Icon name="camera" className="icon-xs" />
+            <span>AR Nav</span>
           </button>
         </div>
 
@@ -927,6 +953,17 @@ export default function App() {
               <Icon name="gps" className="icon-xs" /> Navigate Here
             </button>
           </div>
+          <button
+            type="button"
+            className="btn-indigo"
+            onClick={() => {
+              setRouteDestId(selected.id)
+              setInfoOpen(false)
+              setArSetupOpen(true)
+            }}
+          >
+            <Icon name="camera" className="icon-xs" /> Start AR Nav Here
+          </button>
         </div>
       )}
 
@@ -949,6 +986,27 @@ export default function App() {
         toggleExpanded={() => setMinimapExpanded(v => !v)}
         select={handleSelectDest}
       />
+
+      {arSetupOpen && !arSession && (
+        <CameraNavigationSetup
+          destinations={destinations}
+          initialDestinationId={selected?.id ?? routeDestId}
+          onClose={() => setArSetupOpen(false)}
+          onStart={(destination, start, stream) => {
+            setArSetupOpen(false)
+            setArSession({ destination, start, stream })
+          }}
+        />
+      )}
+
+      {arSession && (
+        <CameraNavigation
+          destination={arSession.destination}
+          startPosition={arSession.start}
+          initialStream={arSession.stream}
+          onClose={() => setArSession(null)}
+        />
+      )}
     </main>
   )
 }
