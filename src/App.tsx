@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CameraNavigation, CameraNavigationSetup, type PhoneStartPosition } from './components/CameraNavigation'
 import TwinScene from './components/TwinScene'
-import { getDestinations, haversineMeters, project, STADIUM, unproject } from './geo'
+import { getDestinations, project, STADIUM, unproject } from './geo'
 import { buildLocalRoute, buildStepsFromPoints, requestWalkingRoute } from './routing'
 import type { Destination, GpsFix, LayersState, RouteResult, ViewMode } from './types'
 
@@ -399,27 +399,11 @@ export default function App() {
         { latitude: dest.lat, longitude: dest.lon },
         controller.signal,
       )
-      const fullPoints: [number, number][] = [...gh.points]
-      const startGap = haversineMeters(startLonLat, fullPoints[0])
-      const endGap = haversineMeters(fullPoints[fullPoints.length - 1], [dest.lon, dest.lat])
-      const steps = [...gh.steps]
-      if (startGap > 3) {
-        fullPoints.unshift(startLonLat)
-        steps.unshift({ instruction: 'Walk to nearest road', distanceMeters: Math.round(startGap) })
-      }
-      if (endGap > 3) {
-        fullPoints.push([dest.lon, dest.lat])
-        steps.push({ instruction: `Approach ${dest.name}`, distanceMeters: Math.round(endGap) })
-      }
-      let exactDistance = 0
-      for (let i = 1; i < fullPoints.length; i++) {
-        exactDistance += haversineMeters(fullPoints[i - 1], fullPoints[i])
-      }
       setRoute({
-        points: fullPoints,
-        distance: Math.round(exactDistance),
+        points: gh.points,
+        distance: gh.totalDistanceMeters,
         durationMs: gh.durationMs,
-        steps,
+        steps: gh.steps,
         source: 'graphhopper',
       })
       setDirectionsOpen(true)
@@ -445,14 +429,13 @@ export default function App() {
 
       const localPts = buildLocalRoute(startXZ, endXZ, lines)
       if (localPts) {
-        const lonLatPts = localPts.map(pt => unproject(pt[0], pt[1]))
-        let exactDistance = 0
-        for (let i = 1; i < lonLatPts.length; i++) {
-          exactDistance += haversineMeters(lonLatPts[i - 1], lonLatPts[i])
-        }
+        const distance = localPts.reduce(
+          (sum, pt, idx) => (idx ? sum + Math.hypot(pt[0] - localPts[idx - 1][0], pt[1] - localPts[idx - 1][1]) : sum),
+          0,
+        )
         setRoute({
-          points: lonLatPts,
-          distance: Math.round(exactDistance),
+          points: localPts.map(pt => unproject(pt[0], pt[1])),
+          distance,
           steps: buildStepsFromPoints(localPts),
           source: 'local',
         })
