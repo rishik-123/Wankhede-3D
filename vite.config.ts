@@ -98,6 +98,14 @@ function graphHopperDevPlugin() {
 
 export default defineConfig({
   plugins: [react(), graphHopperDevPlugin()],
+  server: {
+    host: true,
+    allowedHosts: true,
+  },
+  preview: {
+    host: true,
+    allowedHosts: true,
+  },
   build: {
     rolldownOptions: {
       output: {
