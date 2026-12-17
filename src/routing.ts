@@ -178,12 +178,13 @@ export async function requestWalkingRoute(
   start: GeoCoord,
   destination: GeoCoord,
   signal?: AbortSignal,
+  profile: 'foot' | 'car' = 'foot',
 ): Promise<WalkingRouteResponse> {
   const response = await fetch('/api/navigation/route', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     signal,
-    body: JSON.stringify({ start, destination }),
+    body: JSON.stringify({ start, destination, profile }),
   })
   const data = (await response.json().catch(() => ({}))) as Partial<WalkingRouteResponse> & { error?: string }
   if (!response.ok) {

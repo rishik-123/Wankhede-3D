@@ -3,7 +3,7 @@ import { CameraNavigation, CameraNavigationSetup, type PhoneStartPosition } from
 import { MobileStreetWalkControls } from './components/MobileStreetWalkControls'
 import TwinScene from './components/TwinScene'
 import { describeStadiumPosition, type StadiumLocationInfo } from './components/WankhedeStadiumInterior'
-import { getDestinations, project, STADIUM, unproject } from './geo'
+import { getDestinations, haversineMeters, project, STADIUM, unproject } from './geo'
 import { getNextRouteTurn, matchRouteProgress } from './navigation'
 import { buildLocalRoute, buildStepsFromPoints, requestWalkingRoute } from './routing'
 import type { Destination, GpsFix, LayersState, RouteResult, ViewMode } from './types'
@@ -452,10 +452,13 @@ export default function App() {
     setRouteLoading(true)
 
     try {
+      const straightDist = haversineMeters(startLonLat, [dest.lon, dest.lat])
+      const profile: 'foot' | 'car' = straightDist > 5000 ? 'car' : 'foot'
       const gh = await requestWalkingRoute(
         { latitude: startLonLat[1], longitude: startLonLat[0] },
         { latitude: dest.lat, longitude: dest.lon },
         controller.signal,
+        profile,
       )
       setRoute({
         points: gh.points,

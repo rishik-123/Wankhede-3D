@@ -50,9 +50,10 @@ export default async function handler(req, res) {
     return send(res, 400, { error: 'A valid start and destination are required.' })
   }
 
+  const profile = body?.profile === 'car' ? 'car' : 'foot'
   const baseUrl = (process.env.GRAPH_HOPPER_BASE_URL || 'https://graphhopper.com/api/1').replace(/\/$/, '')
   const endpoint = new URL(`${baseUrl}/route`)
-  endpoint.searchParams.set('profile', 'foot')
+  endpoint.searchParams.set('profile', profile)
   endpoint.searchParams.set('points_encoded', 'false')
   endpoint.searchParams.set('instructions', 'true')
   endpoint.searchParams.set('locale', 'en')

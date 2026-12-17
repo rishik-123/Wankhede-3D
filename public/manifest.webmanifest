@@ -1,16 +1,17 @@
 {
+  "id": "https://wankhede-3-d.vercel.app/",
   "name": "Wankhede Stadium 3D Digital Twin",
   "short_name": "Wankhede 3D",
   "description": "Interactive 3D map, walking routes, Street Walk, and AR Navigation for Wankhede Stadium, Mumbai.",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "https://wankhede-3-d.vercel.app/",
+  "scope": "https://wankhede-3-d.vercel.app/",
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#0f172a",
   "background_color": "#020617",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "https://wankhede-3-d.vercel.app/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

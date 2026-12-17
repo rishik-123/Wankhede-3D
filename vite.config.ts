@@ -32,8 +32,9 @@ function graphHopperDevPlugin() {
             return
           }
 
+          const profile = body?.profile === 'car' ? 'car' : 'foot'
           const endpoint = new URL(`${baseUrl.replace(/\/$/, '')}/route`)
-          endpoint.searchParams.set('profile', 'foot')
+          endpoint.searchParams.set('profile', profile)
           endpoint.searchParams.set('points_encoded', 'false')
           endpoint.searchParams.set('instructions', 'true')
           endpoint.searchParams.set('locale', 'en')

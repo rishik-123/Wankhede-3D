@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { project, unproject } from '../geo'
+import { haversineMeters, project, unproject } from '../geo'
 import { getNextRouteTurn, hasArrived, matchRouteProgress, type RouteMatch } from '../navigation'
 import { requestWalkingRoute } from '../routing'
 import type { Destination } from '../types'
@@ -243,9 +243,16 @@ export function CameraNavigation({
         streamRef.current = initialStream
         const [startX, startZ] = project(startPosition.longitude, startPosition.latitude)
         const firstFix = { x: startX, z: startZ, accuracy: startPosition.accuracy }
+        const straightKm = haversineMeters(
+          [startPosition.longitude, startPosition.latitude],
+          [destination.lon, destination.lat],
+        )
+        const profile: 'foot' | 'car' = straightKm > 5000 ? 'car' : 'foot'
         const gh = await requestWalkingRoute(
           { latitude: startPosition.latitude, longitude: startPosition.longitude },
           { latitude: destination.lat, longitude: destination.lon },
+          undefined,
+          profile,
         )
         if (!mountedRef.current) {
           initialStream.getTracks().forEach(t => t.stop())
@@ -296,14 +303,18 @@ export function CameraNavigation({
               reroutingRef.current = true
               setStatus('Rerouting…')
               const [lon, lat] = unproject(filtered.x, filtered.z)
+              const distToDest = haversineMeters([lon, lat], [destination.lon, destination.lat])
               void requestWalkingRoute(
                 { latitude: lat, longitude: lon },
                 { latitude: destination.lat, longitude: destination.lon },
+                undefined,
+                distToDest > 5000 ? 'car' : 'foot',
               )
                 .then(next => {
                   if (!mountedRef.current) return
                   const nextXZ = next.points.map(([lo, la]) => project(lo, la))
                   routeRef.current = nextXZ
+                  initialDistanceRef.current = next.totalDistanceMeters
                   matchRef.current = null
                   setRoutePts(nextXZ)
                   deviationRef.current = 0
@@ -357,12 +368,23 @@ export function CameraNavigation({
   }
 
   const arrived = Boolean(match && fix && hasArrived(match, fix.accuracy))
-  const remaining = arrived ? 0 : match?.remainingMeters
+  const ghTotal = initialDistanceRef.current
+  const ratioRemaining =
+    match && match.totalMeters > 0 ? Math.max(0, Math.min(1, match.remainingMeters / match.totalMeters)) : 1
+  const remaining = arrived
+    ? 0
+    : ghTotal !== null
+      ? ghTotal * ratioRemaining
+      : match?.remainingMeters
+  const covered =
+    ghTotal !== null
+      ? Math.max(0, ghTotal - (remaining ?? ghTotal))
+      : match?.completedMeters ?? 0
   const progress =
-    initialDistanceRef.current && match && match.totalMeters > 0
+    ghTotal && remaining !== undefined
       ? (progressRef.current = Math.max(
           progressRef.current,
-          Math.min(100, Math.max(0, (match.completedMeters / match.totalMeters) * 100)),
+          Math.min(100, Math.max(0, (covered / ghTotal) * 100)),
         ))
       : progressRef.current
 
@@ -408,13 +430,23 @@ export function CameraNavigation({
           <div className="ar-progress-card">
             <div className="ar-progress-top">
               <span>To {destination.name}</span>
-              <span>{remaining === undefined ? '—' : arrived ? 'Arrived' : `${Math.round(remaining)} m left`}</span>
+              <span>
+                {remaining === undefined
+                  ? '—'
+                  : arrived
+                    ? 'Arrived'
+                    : remaining >= 1000
+                      ? `${(remaining / 1000).toFixed(2)} km left`
+                      : `${Math.round(remaining)} m left`}
+              </span>
             </div>
             <div className="ar-progress-track">
               <div className="ar-progress-fill" style={{ width: `${arrived ? 100 : progress}%` }} />
             </div>
             <small>
-              {match ? `${Math.round(match.completedMeters)} m covered · ` : ''}
+              {match
+                ? `${covered >= 1000 ? `${(covered / 1000).toFixed(2)} km` : `${Math.round(covered)} m`} covered · `
+                : ''}
               {status}
               {fix ? ` · GPS ±${Math.round(fix.accuracy)} m` : ''}
             </small>

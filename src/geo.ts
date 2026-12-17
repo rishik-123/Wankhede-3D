@@ -20,6 +20,19 @@ export function unproject(x: number, z: number): [number, number] {
   ]
 }
 
+export function haversineMeters(a: [number, number], b: [number, number]): number {
+  const R = 6371000
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const dLat = toRad(b[1] - a[1])
+  const dLon = toRad(b[0] - a[0])
+  const lat1 = toRad(a[1])
+  const lat2 = toRad(b[1])
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
+}
+
 export function distanceMeters(a: [number, number], b: [number, number]) {
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
