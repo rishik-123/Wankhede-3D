@@ -45,14 +45,14 @@ function StadiumModel({ visible }: { visible: boolean }) {
   if (!visible) return null
   return (
     <group>
-      <primitive object={clone} position={[5, 0, 39]} scale={[1.28, 1.48, 1.72]} />
+      <primitive object={clone} position={[5, 0, 39]} scale={[0.96, 1.12, 1.28]} />
       {/* Grand stadium plaza apron */}
       <mesh position={[5, 0.03, 39]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <ringGeometry args={[102, 134, 48]} />
+        <ringGeometry args={[80, 98, 48]} />
         <meshStandardMaterial color="#e2e8f0" roughness={0.82} />
       </mesh>
       {/* Stadium floodlight glow */}
-      <pointLight position={[5, 86, 39]} intensity={2.4} distance={320} color="#fff7ed" />
+      <pointLight position={[5, 72, 39]} intensity={2.2} distance={260} color="#fff7ed" />
     </group>
   )
 }
@@ -76,7 +76,7 @@ function SelectedPin({ selected }: { selected: Destination | null }) {
 function StadiumLabel({ visible, onClick }: { visible: boolean; onClick: () => void }) {
   if (!visible) return null
   return (
-    <Html position={[5, 82, 39]} center distanceFactor={175} zIndexRange={[8, 0]}>
+    <Html position={[5, 64, 39]} center distanceFactor={165} zIndexRange={[8, 0]}>
       <button type="button" className="map-label stadium-label" onClick={onClick}>
         WANKHEDE STADIUM
       </button>

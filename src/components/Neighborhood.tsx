@@ -381,7 +381,10 @@ function makeRoadGeometry(features: any[]) {
     const props = feature.properties ?? {}
     if (props.railway === 'rail') {
       for (const coordinates of getLines(feature.geometry)) {
-        const points = coordinates.map(([lon, lat]) => project(lon, lat) as [number, number])
+        const points = coordinates
+          .map(([lon, lat]) => project(lon, lat) as [number, number])
+          .filter(([x, z]) => Math.hypot(x, z) <= 1050)
+        if (points.length < 2) continue
         pushRibbon(ballast, points, 4.2, 0.04)
         pushRibbon(rails, points, 0.12, 0.11, 0.85)
         pushRibbon(rails, points, 0.12, 0.11, -0.85)
@@ -396,7 +399,10 @@ function makeRoadGeometry(features: any[]) {
     }
     const isPath = pathKinds.has(highway)
     for (const coordinates of getLines(feature.geometry)) {
-      const points = coordinates.map(([lon, lat]) => project(lon, lat) as [number, number])
+      const points = coordinates
+        .map(([lon, lat]) => project(lon, lat) as [number, number])
+        .filter(([x, z]) => Math.hypot(x, z) <= 1000)
+      if (points.length < 2) continue
       if (isPath) {
         pushRibbon(footpath, points, width, 0.08)
       } else {
@@ -572,8 +578,8 @@ function Ground({ features, visible }: { features: any[]; visible: boolean }) {
   useEffect(() => () => { areas.green.dispose(); areas.built.dispose() }, [areas])
   return (
     <group name="city-ground">
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.4, 0]} receiveShadow>
-        <planeGeometry args={[3600, 3600]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.45, 0]} receiveShadow renderOrder={-3}>
+        <planeGeometry args={[2200, 2200]} />
         <meshStandardMaterial color="#d4cdbf" roughness={0.95} />
       </mesh>
       {visible && areas.green.attributes.position?.count ? (
@@ -841,6 +847,7 @@ function PlayerMarker({ gps }: { gps: GpsFix | null }) {
 
 function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Building[] }) {
   const keys = useRef(new Set<string>())
+  const touchMove = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
   const velY = useRef(0)
   const grounded = useRef(true)
 
@@ -853,29 +860,53 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
       }
     }
     const up = (event: KeyboardEvent) => keys.current.delete(event.code)
+    const onTouchMove = (e: Event) => {
+      const d = (e as CustomEvent<{ x: number; y: number }>).detail
+      if (d) touchMove.current = d
+    }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
+    window.addEventListener('twin-touch-move', onTouchMove)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('twin-touch-move', onTouchMove)
+    }
   }, [active])
 
-  useFrame(({ camera }, delta) => {
+  const { camera } = useThree()
+  useEffect(() => {
+    const onTouchLook = (e: Event) => {
+      if (!active) return
+      const d = (e as CustomEvent<{ dx: number; dy: number }>).detail
+      if (!d) return
+      const euler = new THREE.Euler(0, 0, 0, 'YXZ').setFromQuaternion(camera.quaternion)
+      euler.y -= d.dx * 0.0045
+      euler.x = Math.max(-1.2, Math.min(1.2, euler.x - d.dy * 0.004))
+      camera.quaternion.setFromEuler(euler)
+    }
+    window.addEventListener('twin-touch-look', onTouchLook)
+    return () => window.removeEventListener('twin-touch-look', onTouchLook)
+  }, [active, camera])
+
+  useFrame(({ camera: cam }, delta) => {
     if (!active) return
     const dt = Math.min(delta, 0.05)
 
     // Vertical jump & gravity
-    if (!grounded.current || camera.position.y > 1.71) {
+    if (!grounded.current || cam.position.y > 1.71) {
       velY.current -= 20 * dt
-      let nextY = camera.position.y + velY.current * dt
+      let nextY = cam.position.y + velY.current * dt
       if (nextY <= 1.7) {
         nextY = 1.7
         velY.current = 0
         grounded.current = true
       }
-      camera.position.y = nextY
+      cam.position.y = nextY
     }
 
     const forward = new THREE.Vector3()
-    camera.getWorldDirection(forward)
+    cam.getWorldDirection(forward)
     forward.y = 0
     forward.normalize()
     const right = new THREE.Vector3().crossVectors(forward, Y_AXIS).normalize()
@@ -885,11 +916,13 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
     if (pressed.has('KeyS') || pressed.has('ArrowDown')) move.sub(forward)
     if (pressed.has('KeyD') || pressed.has('ArrowRight')) move.add(right)
     if (pressed.has('KeyA') || pressed.has('ArrowLeft')) move.sub(right)
+    if (Math.abs(touchMove.current.y) > 0.05) move.addScaledVector(forward, touchMove.current.y)
+    if (Math.abs(touchMove.current.x) > 0.05) move.addScaledVector(right, touchMove.current.x)
     if (!move.lengthSq()) return
     const sprint = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
     move.normalize().multiplyScalar((sprint ? 40 : 18) * dt)
-    const nextX = camera.position.x + move.x
-    const nextZ = camera.position.z + move.z
+    const nextX = cam.position.x + move.x
+    const nextZ = cam.position.z + move.z
     if (Math.abs(nextX) > 1480 || Math.abs(nextZ) > 1480) return
     const collides = obstacles.some(building => {
       const { minX, maxX, minZ, maxZ } = building.bounds
@@ -906,7 +939,7 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
       }
       return inside
     })
-    if (!collides) camera.position.set(nextX, camera.position.y, nextZ)
+    if (!collides) cam.position.set(nextX, cam.position.y, nextZ)
   })
   return null
 }
