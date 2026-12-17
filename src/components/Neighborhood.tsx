@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as THREE from 'three'
@@ -103,7 +102,7 @@ function extractBuildings(features: any[]) {
         polygon.reduce((sum, point) => sum + point[0], 0) / polygon.length,
         polygon.reduce((sum, point) => sum + point[1], 0) / polygon.length,
       ]
-      if (Math.hypot(center[0], center[1]) > 1550) continue
+      if (Math.hypot(center[0], center[1]) > 950) continue
       const estimate = estimatedFloors(feature, polygon)
       const rawHeight = Number.parseFloat(String(props.height ?? ''))
       const height = Number.isFinite(rawHeight) ? rawHeight : estimate.floors * 3.2
@@ -507,17 +506,43 @@ function MakeInstances({ data, color }: { data: MatrixData[]; color: string }) {
   return <Instances data={data} color={color} />
 }
 
+function createAsphaltTexture(): THREE.CanvasTexture {
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#333b44'
+  ctx.fillRect(0, 0, size, size)
+  for (let i = 0; i < 650; i++) {
+    const x = (i * 73) % size
+    const y = (i * 41) % size
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)'
+    ctx.fillRect(x, y, 2, 2)
+  }
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(1 / 6, 1 / 6)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 function Roads({ features, visible }: { features: any[]; visible: boolean }) {
   const geometry = useMemo(() => makeRoadGeometry(features), [features])
-  useEffect(() => () => Object.values(geometry).forEach(item => item.dispose()), [geometry])
+  const asphaltTex = useMemo(() => createAsphaltTexture(), [])
+  useEffect(() => () => {
+    Object.values(geometry).forEach(item => item.dispose())
+    asphaltTex.dispose()
+  }, [geometry, asphaltTex])
   if (!visible) return null
   return (
     <group name="osm-road-ribbons">
-      <mesh geometry={geometry.ballast} receiveShadow><meshStandardMaterial color="#a6a399" roughness={0.95} /></mesh>
-      <mesh geometry={geometry.asphalt} receiveShadow><meshStandardMaterial color="#4d535b" roughness={0.92} /></mesh>
-      <mesh geometry={geometry.footpath} receiveShadow><meshStandardMaterial color="#c6c1b6" roughness={0.95} /></mesh>
-      <mesh geometry={geometry.markings}><meshStandardMaterial color="#e8e2cd" roughness={0.8} /></mesh>
-      <mesh geometry={geometry.rails}><meshStandardMaterial color="#555c62" metalness={0.55} roughness={0.48} /></mesh>
+      <mesh geometry={geometry.ballast} receiveShadow><meshStandardMaterial color="#8f8a7e" roughness={0.95} /></mesh>
+      <mesh geometry={geometry.asphalt} receiveShadow><meshStandardMaterial map={asphaltTex} color="#3a424c" roughness={0.86} metalness={0.05} /></mesh>
+      <mesh geometry={geometry.footpath} receiveShadow><meshStandardMaterial color="#cbd5e1" roughness={0.9} /></mesh>
+      <mesh geometry={geometry.markings}><meshStandardMaterial color="#f8fafc" roughness={0.65} emissive="#cbd5e1" emissiveIntensity={0.12} /></mesh>
+      <mesh geometry={geometry.rails}><meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.38} /></mesh>
     </group>
   )
 }
@@ -547,9 +572,9 @@ function Ground({ features, visible }: { features: any[]; visible: boolean }) {
   useEffect(() => () => { areas.green.dispose(); areas.built.dispose() }, [areas])
   return (
     <group name="city-ground">
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.32, 0]} receiveShadow>
-        <planeGeometry args={[3400, 3400]} />
-        <meshStandardMaterial color="#c9c4b8" roughness={1} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.35, 0]} receiveShadow>
+        <planeGeometry args={[3600, 3600]} />
+        <meshStandardMaterial color="#27323f" roughness={1} />
       </mesh>
       {visible && areas.green.attributes.position?.count ? (
         <mesh geometry={areas.green} position={[0, 0.005, 0]} receiveShadow>
@@ -618,12 +643,13 @@ type DomLabelProps = {
   text: string
   className: string
   distanceFactor?: number
+  maxDistance?: number
   onClick?: () => void
 }
 
 const LABEL_TMP = new THREE.Vector3()
 
-function DomLabel({ position, text, className, distanceFactor = 140, onClick }: DomLabelProps) {
+function DomLabel({ position, text, className, distanceFactor = 140, maxDistance = 1200, onClick }: DomLabelProps) {
   const { camera, gl } = useThree()
   const outer = useRef<HTMLDivElement | null>(null)
   const inner = useRef<HTMLButtonElement | null>(null)
@@ -673,7 +699,7 @@ function DomLabel({ position, text, className, distanceFactor = 140, onClick }: 
       return
     }
     const dist = camera.position.distanceTo(world.current)
-    if (dist > 1400) {
+    if (dist > maxDistance) {
       o.style.display = 'none'
       return
     }
@@ -701,9 +727,9 @@ function Landmarks({ destinations, layers, selected, onSelect }: {
   onSelect: (dest: Destination) => void
 }) {
   const visibleItems = useMemo(() => {
-    const stations = destinations.filter(d => d.kind === 'station').slice(0, 12)
-    const landmarks = destinations.filter(d => d.kind === 'landmark').slice(0, 22)
-    const buildings = destinations.filter(d => d.kind === 'building').slice(0, 40)
+    const stations = destinations.filter(d => d.kind === 'station')
+    const landmarks = destinations.filter(d => d.kind === 'landmark').slice(0, 35)
+    const buildings = destinations.filter(d => d.kind === 'building').slice(0, 120)
     const combined = [...stations, ...landmarks, ...buildings]
     if (selected && selected.kind !== 'stadium' && !combined.some(d => d.id === selected.id)) {
       combined.push(selected)
@@ -735,7 +761,8 @@ function Landmarks({ destinations, layers, selected, onSelect }: {
             <DomLabel
               position={[x, y, z]}
               text={dest.name}
-              distanceFactor={isBuilding ? 125 : 145}
+              distanceFactor={isBuilding ? 115 : 145}
+              maxDistance={active ? 2400 : isBuilding ? 620 : 1400}
               className={`map-label ${isBuilding ? 'building-label' : ''} ${isStation ? 'station-label' : ''} ${active ? 'selected' : ''}`}
               onClick={() => onSelect(dest)}
             />
@@ -747,35 +774,61 @@ function Landmarks({ destinations, layers, selected, onSelect }: {
 }
 
 function RouteRibbon({ route }: { route: [number, number][] }) {
-  const points = useMemo(
-    () =>
-      route.map(([lon, lat]) => {
-        const [x, z] = project(lon, lat)
-        return new THREE.Vector3(x, 1.15, z)
-      }),
-    [route],
-  )
-  const corePoints = useMemo(
-    () => points.map(p => new THREE.Vector3(p.x, 1.32, p.z)),
-    [points],
-  )
-  if (points.length < 2) return null
-  const start = points[0]
-  const end = points[points.length - 1]
+  const segments = useMemo(() => {
+    const pts = route.map(([lon, lat]) => project(lon, lat))
+    const segs: { midX: number; midZ: number; length: number; angle: number; key: string }[] = []
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]
+      const b = pts[i + 1]
+      const dx = b[0] - a[0]
+      const dz = b[1] - a[1]
+      const length = Math.hypot(dx, dz)
+      if (length < 0.2) continue
+      segs.push({
+        key: `seg-${i}`,
+        midX: (a[0] + b[0]) / 2,
+        midZ: (a[1] + b[1]) / 2,
+        length,
+        angle: Math.atan2(dx, dz),
+      })
+    }
+    return { pts, segs }
+  }, [route])
+
+  if (segments.pts.length < 2) return null
+  const start = segments.pts[0]
+  const end = segments.pts[segments.pts.length - 1]
   return (
     <group name="gps-walking-route">
-      <Line points={points} color="#0369a1" lineWidth={11} transparent opacity={0.9} depthTest={false} renderOrder={9} />
-      <Line points={corePoints} color="#38bdf8" lineWidth={6} depthTest={false} renderOrder={10} />
-      <mesh position={[start.x, 2.2, start.z]}>
-        <cylinderGeometry args={[2.2, 2.2, 1.2, 20]} />
-        <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.7} />
+      {segments.segs.map(seg => (
+        <group key={seg.key} position={[seg.midX, 0, seg.midZ]} rotation={[0, seg.angle, 0]}>
+          {/* Dark outer border for crisp contrast against roads & satellite */}
+          <mesh position={[0, 0.42, 0]} renderOrder={8}>
+            <boxGeometry args={[4.4, 0.16, seg.length + 1.8]} />
+            <meshStandardMaterial color="#0c4a6e" roughness={0.5} />
+          </mesh>
+          {/* Bright electric cyan-blue core GPS line */}
+          <mesh position={[0, 0.56, 0]} renderOrder={9}>
+            <boxGeometry args={[2.6, 0.22, seg.length + 1.4]} />
+            <meshStandardMaterial
+              color="#00d4ff"
+              emissive="#0284c7"
+              emissiveIntensity={0.95}
+              roughness={0.25}
+            />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[start[0], 2.2, start[1]]}>
+        <cylinderGeometry args={[2.4, 2.4, 1.4, 20]} />
+        <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.8} />
       </mesh>
-      <DomLabel position={[start.x, 7.5, start.z]} text="START" className="map-label route-start-label" distanceFactor={130} />
-      <mesh position={[end.x, 2.6, end.z]}>
-        <cylinderGeometry args={[2.6, 2.6, 1.4, 20]} />
-        <meshStandardMaterial color="#ef4444" emissive="#b91c1c" emissiveIntensity={0.7} />
+      <DomLabel position={[start[0], 7.8, start[1]]} text="START" className="map-label route-start-label" distanceFactor={135} maxDistance={2500} />
+      <mesh position={[end[0], 2.6, end[1]]}>
+        <cylinderGeometry args={[2.8, 2.8, 1.6, 20]} />
+        <meshStandardMaterial color="#ef4444" emissive="#b91c1c" emissiveIntensity={0.8} />
       </mesh>
-      <DomLabel position={[end.x, 8.5, end.z]} text="DESTINATION" className="map-label route-end-label" distanceFactor={130} />
+      <DomLabel position={[end[0], 8.8, end[1]]} text="DESTINATION" className="map-label route-end-label" distanceFactor={135} maxDistance={2500} />
     </group>
   )
 }
@@ -788,15 +841,39 @@ function PlayerMarker({ gps }: { gps: GpsFix | null }) {
 
 function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Building[] }) {
   const keys = useRef(new Set<string>())
+  const velY = useRef(0)
+  const grounded = useRef(true)
+
   useEffect(() => {
-    const down = (event: KeyboardEvent) => keys.current.add(event.code)
+    const down = (event: KeyboardEvent) => {
+      keys.current.add(event.code)
+      if (event.code === 'Space' && active && grounded.current) {
+        velY.current = 7.5
+        grounded.current = false
+      }
+    }
     const up = (event: KeyboardEvent) => keys.current.delete(event.code)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up) }
-  }, [])
+  }, [active])
+
   useFrame(({ camera }, delta) => {
     if (!active) return
+    const dt = Math.min(delta, 0.05)
+
+    // Vertical jump & gravity
+    if (!grounded.current || camera.position.y > 1.71) {
+      velY.current -= 20 * dt
+      let nextY = camera.position.y + velY.current * dt
+      if (nextY <= 1.7) {
+        nextY = 1.7
+        velY.current = 0
+        grounded.current = true
+      }
+      camera.position.y = nextY
+    }
+
     const forward = new THREE.Vector3()
     camera.getWorldDirection(forward)
     forward.y = 0
@@ -806,11 +883,11 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
     const pressed = keys.current
     if (pressed.has('KeyW') || pressed.has('ArrowUp')) move.add(forward)
     if (pressed.has('KeyS') || pressed.has('ArrowDown')) move.sub(forward)
-    if (pressed.has('KeyD') || pressed.has('ArrowRight')) move.sub(right)
-    if (pressed.has('KeyA') || pressed.has('ArrowLeft')) move.add(right)
+    if (pressed.has('KeyD') || pressed.has('ArrowRight')) move.add(right)
+    if (pressed.has('KeyA') || pressed.has('ArrowLeft')) move.sub(right)
     if (!move.lengthSq()) return
     const sprint = pressed.has('ShiftLeft') || pressed.has('ShiftRight')
-    move.normalize().multiplyScalar((sprint ? 40 : 18) * Math.min(delta, 0.05))
+    move.normalize().multiplyScalar((sprint ? 40 : 18) * dt)
     const nextX = camera.position.x + move.x
     const nextZ = camera.position.z + move.z
     if (Math.abs(nextX) > 1480 || Math.abs(nextZ) > 1480) return
@@ -829,7 +906,7 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
       }
       return inside
     })
-    if (!collides) camera.position.set(nextX, 1.7, nextZ)
+    if (!collides) camera.position.set(nextX, camera.position.y, nextZ)
   })
   return null
 }

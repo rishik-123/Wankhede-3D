@@ -13,6 +13,7 @@ import {
   Trees,
   extractBuildings,
 } from './Neighborhood'
+import { SatelliteSurround } from './SatelliteSurround'
 import { project, unproject } from '../geo'
 import type { Destination, GpsFix, LayersState, ViewMode } from '../types'
 
@@ -42,7 +43,18 @@ function StadiumModel({ visible }: { visible: boolean }) {
     return object
   }, [scene])
   if (!visible) return null
-  return <primitive object={clone} position={[5, 0, 39]} scale={[0.82, 1, 1.16]} />
+  return (
+    <group>
+      <primitive object={clone} position={[5, 0, 39]} scale={[1.05, 1.25, 1.42]} />
+      {/* Grand stadium plaza apron */}
+      <mesh position={[5, 0.04, 39]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <ringGeometry args={[86, 108, 48]} />
+        <meshStandardMaterial color="#cbd5e1" roughness={0.85} />
+      </mesh>
+      {/* Stadium floodlight glow */}
+      <pointLight position={[5, 68, 39]} intensity={1.8} distance={260} color="#fff7ed" />
+    </group>
+  )
 }
 
 function SelectedPin({ selected }: { selected: Destination | null }) {
@@ -64,7 +76,7 @@ function SelectedPin({ selected }: { selected: Destination | null }) {
 function StadiumLabel({ visible, onClick }: { visible: boolean; onClick: () => void }) {
   if (!visible) return null
   return (
-    <Html position={[5, 54, 39]} center distanceFactor={155} zIndexRange={[8, 0]}>
+    <Html position={[5, 68, 39]} center distanceFactor={165} zIndexRange={[8, 0]}>
       <button type="button" className="map-label stadium-label" onClick={onClick}>
         WANKHEDE STADIUM
       </button>
@@ -265,6 +277,7 @@ export default memo(function TwinScene(props: Props) {
       <Suspense fallback={null}>
         <AssetLoader />
         <Ground features={features} visible={props.layers.green} />
+        <SatelliteSurround visible={props.layers.satellite} />
         <Roads features={features} visible={props.layers.roads} />
         <Buildings buildings={buildings} visible={props.layers.buildings} />
         <Trees features={features} visible={props.layers.green} />
