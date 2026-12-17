@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CameraNavigation, CameraNavigationSetup, type PhoneStartPosition } from './components/CameraNavigation'
 import { MobileStreetWalkControls } from './components/MobileStreetWalkControls'
 import TwinScene from './components/TwinScene'
+import { describeStadiumPosition, type StadiumLocationInfo } from './components/WankhedeStadiumInterior'
 import { getDestinations, project, STADIUM, unproject } from './geo'
 import { getNextRouteTurn, matchRouteProgress } from './navigation'
 import { buildLocalRoute, buildStepsFromPoints, requestWalkingRoute } from './routing'
@@ -244,6 +245,31 @@ function StreetRouteHud({ route, destinationName }: { route: RouteResult; destin
         <strong>{nextTurn?.instruction ?? 'Follow blue route'}</strong>
         <small>
           To {destinationName} · {remaining >= 1000 ? `${(remaining / 1000).toFixed(2)} km` : `${remaining} m`} left
+        </small>
+      </div>
+    </div>
+  )
+}
+
+function StadiumInsideHud() {
+  const [info, setInfo] = useState<StadiumLocationInfo | null>(null)
+  useEffect(() => {
+    const onCam = (e: Event) => {
+      const d = (e as CustomEvent<{ lon: number; lat: number }>).detail
+      if (d) setInfo(describeStadiumPosition(d.lon, d.lat))
+    }
+    window.addEventListener('twin-camera', onCam)
+    return () => window.removeEventListener('twin-camera', onCam)
+  }, [])
+  if (!info) return null
+  return (
+    <div className="stadium-inside-hud">
+      <div className="stadium-hud-badge">{info.gate ?? 'STADIUM'}</div>
+      <div>
+        <strong>{info.stand}</strong>
+        <small>
+          {info.level}
+          {info.row > 0 ? ` · Row ${info.row}` : ''} · Space to jump rows · A/D to walk along row
         </small>
       </div>
     </div>
@@ -990,6 +1016,8 @@ export default function App() {
           <span>Click scene to look · W A S D to move · Shift sprint · Space jump · V Aerial</span>
         </div>
       )}
+
+      {mode === 'street' && <StadiumInsideHud />}
 
       {mode === 'street' && route && (
         <StreetRouteHud route={route} destinationName={selected?.name ?? 'Wankhede Stadium'} />

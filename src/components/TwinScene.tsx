@@ -4,6 +4,7 @@ import { Html, OrbitControls, PointerLockControls, Sky, useGLTF, useProgress } f
 import * as THREE from 'three'
 import {
   Buildings,
+  DomLabel,
   Ground,
   Landmarks,
   PlayerMarker,
@@ -14,6 +15,7 @@ import {
   extractBuildings,
 } from './Neighborhood'
 import { SatelliteSurround } from './SatelliteSurround'
+import { useStadiumStandLabels } from './WankhedeStadiumInterior'
 import { project, unproject } from '../geo'
 import type { Destination, GpsFix, LayersState, ViewMode } from '../types'
 
@@ -73,14 +75,40 @@ function SelectedPin({ selected }: { selected: Destination | null }) {
   )
 }
 
-function StadiumLabel({ visible, onClick }: { visible: boolean; onClick: () => void }) {
+function StadiumLabel({
+  visible,
+  destinations,
+  onSelect,
+}: {
+  visible: boolean
+  destinations: Destination[]
+  onSelect: (dest: Destination) => void
+}) {
+  const standLabels = useStadiumStandLabels()
+  const stadiumDest = useMemo(() => destinations.find(d => d.kind === 'stadium') ?? null, [destinations])
   if (!visible) return null
   return (
-    <Html position={[5, 64, 39]} center distanceFactor={165} zIndexRange={[8, 0]}>
-      <button type="button" className="map-label stadium-label" onClick={onClick}>
-        WANKHEDE STADIUM
-      </button>
-    </Html>
+    <group>
+      <Html position={[5, 64, 39]} center distanceFactor={165} zIndexRange={[8, 0]}>
+        <button type="button" className="map-label stadium-label" onClick={() => stadiumDest && onSelect(stadiumDest)}>
+          WANKHEDE STADIUM
+        </button>
+      </Html>
+      {standLabels.map(sec => (
+        <DomLabel
+          key={sec.id}
+          position={sec.position}
+          text={sec.gate ? `${sec.gate} · ${sec.stand}` : sec.stand}
+          distanceFactor={110}
+          maxDistance={680}
+          className="map-label stand-label"
+          onClick={() => {
+            const dest = destinations.find(d => d.id === sec.id)
+            if (dest) onSelect(dest)
+          }}
+        />
+      ))}
+    </group>
   )
 }
 
@@ -286,7 +314,8 @@ export default memo(function TwinScene(props: Props) {
         <StadiumModel visible />
         <StadiumLabel
           visible={props.layers.labels}
-          onClick={() => stadiumDest && props.onSelectDestination(stadiumDest)}
+          destinations={props.destinations}
+          onSelect={props.onSelectDestination}
         />
         <Landmarks
           destinations={props.destinations}

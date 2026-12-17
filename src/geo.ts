@@ -1,3 +1,4 @@
+import { getStadiumDestinations } from './components/WankhedeStadiumInterior'
 import type { Destination, DestinationKind } from './types'
 
 export const STADIUM = { lon: 72.82573105, lat: 18.9385473 }
@@ -192,5 +193,5 @@ export function getDestinations(features: any[]): Destination[] {
     return da - db
   })
 
-  return [stadium, ...extracted]
+  return [stadium, ...getStadiumDestinations(), ...extracted]
 }

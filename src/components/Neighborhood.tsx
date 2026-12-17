@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as THREE from 'three'
 import { project, STADIUM } from '../geo'
+import { getStadiumFloorHeight } from './WankhedeStadiumInterior'
 import type { Destination, GpsFix, LayersState, ViewMode } from '../types'
 
 type Props = {
@@ -893,16 +894,21 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
     if (!active) return
     const dt = Math.min(delta, 0.05)
 
-    // Vertical jump & gravity
-    if (!grounded.current || cam.position.y > 1.71) {
+    const floorY = getStadiumFloorHeight(cam.position.x, cam.position.z)
+    const targetEyeY = floorY + 1.7
+
+    // Vertical jump & gravity landing on stadium rows or ground
+    if (!grounded.current || cam.position.y > targetEyeY + 0.02) {
       velY.current -= 20 * dt
       let nextY = cam.position.y + velY.current * dt
-      if (nextY <= 1.7) {
-        nextY = 1.7
+      if (nextY <= targetEyeY) {
+        nextY = targetEyeY
         velY.current = 0
         grounded.current = true
       }
       cam.position.y = nextY
+    } else {
+      cam.position.y = THREE.MathUtils.lerp(cam.position.y, targetEyeY, 0.25)
     }
 
     const forward = new THREE.Vector3()
@@ -939,9 +945,13 @@ function StreetMovement({ active, obstacles }: { active: boolean; obstacles: Bui
       }
       return inside
     })
-    if (!collides) cam.position.set(nextX, cam.position.y, nextZ)
+    if (!collides) {
+      const nextFloor = getStadiumFloorHeight(nextX, nextZ)
+      const nextEye = grounded.current ? nextFloor + 1.7 : Math.max(cam.position.y, nextFloor + 1.7)
+      cam.position.set(nextX, nextEye, nextZ)
+    }
   })
   return null
 }
 
-export { Buildings, Ground, Landmarks, PlayerMarker, Roads, RouteRibbon, StreetMovement, Trees, extractBuildings }
+export { Buildings, DomLabel, Ground, Landmarks, PlayerMarker, Roads, RouteRibbon, StreetMovement, Trees, extractBuildings }
