@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CameraNavigation, CameraNavigationSetup, type PhoneStartPosition } from './components/CameraNavigation'
+import { MobileStreetWalkControls } from './components/MobileStreetWalkControls'
 import TwinScene from './components/TwinScene'
 import { getDestinations, project, STADIUM, unproject } from './geo'
 import { getNextRouteTurn, matchRouteProgress } from './navigation'
@@ -13,11 +14,11 @@ const WALKABLE = new Set([
 
 const POPULAR_NAMES = [
   'Wankhede Stadium',
+  'Churchgate Metro Station (Aqua Line 3)',
   'Churchgate',
   'Marine Lines',
   'Mumbai CSMT',
   "St.Xavier's College",
-  'Bombay Stock Exchange',
 ]
 
 function Icon({ name, className = 'icon' }: { name: string; className?: string }) {
@@ -993,6 +994,8 @@ export default function App() {
       {mode === 'street' && route && (
         <StreetRouteHud route={route} destinationName={selected?.name ?? 'Wankhede Stadium'} />
       )}
+
+      {mode === 'street' && <MobileStreetWalkControls />}
 
       <Minimap
         features={features}

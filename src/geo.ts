@@ -129,8 +129,20 @@ export function getDestinations(features: any[]): Destination[] {
     height: 45,
   }
 
-  const extracted: Destination[] = []
-  const seenNames = new Set<string>(['wankhede stadium'])
+  const churchgateMetro: Destination = {
+    id: 'churchgate-metro',
+    name: 'Churchgate Metro Station (Aqua Line 3)',
+    kind: 'station',
+    lon: 72.82755,
+    lat: 18.93555,
+    detail: 'Mumbai Metro Line 3 · Closest Metro to Wankhede',
+    zone: 'Maharshi Karve Rd, Churchgate',
+    description: 'Nearest underground Mumbai Metro Aqua Line 3 station to Wankhede Stadium (~450 m walk via D Road / E Road).',
+    height: 10,
+  }
+
+  const extracted: Destination[] = [churchgateMetro]
+  const seenNames = new Set<string>(['wankhede stadium', 'churchgate metro station (aqua line 3)'])
 
   for (const f of features) {
     const p = f.properties
