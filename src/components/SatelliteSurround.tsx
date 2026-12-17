@@ -2,8 +2,8 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { project, STADIUM } from '../geo'
 
-const ZOOM = 16
-const MAX_CACHED_TILES = 36
+const ZOOM = 15
+const MAX_CACHED_TILES = 16
 const tileTextureCache = new Map<string, THREE.Texture>()
 const sharedTileGeom = new THREE.PlaneGeometry(1, 1)
 
@@ -120,27 +120,23 @@ const SatelliteTile = memo(function SatelliteTile({ tile }: { tile: TileSpec }) 
 
   return (
     <mesh
-      position={[tile.cx, -0.06, tile.cz]}
+      position={[tile.cx, -0.08, tile.cz]}
       rotation={[-Math.PI / 2, 0, 0]}
       scale={[tile.w, tile.h, 1]}
       geometry={sharedTileGeom}
-      receiveShadow
       renderOrder={-2}
     >
-      <meshStandardMaterial
+      <meshBasicMaterial
         map={tex}
-        roughness={0.95}
-        metalness={0}
-        polygonOffset
-        polygonOffsetFactor={1}
-        polygonOffsetUnits={1}
+        toneMapped={false}
+        depthWrite={false}
       />
     </mesh>
   )
 })
 
 export const SatelliteSurround = memo(function SatelliteSurround({ visible }: { visible: boolean }) {
-  const tiles = useMemo(() => buildTileGrid(2), [])
+  const tiles = useMemo(() => buildTileGrid(1), [])
   if (!visible) return null
   return (
     <group name="satellite-surround">

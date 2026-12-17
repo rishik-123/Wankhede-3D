@@ -45,14 +45,14 @@ function StadiumModel({ visible }: { visible: boolean }) {
   if (!visible) return null
   return (
     <group>
-      <primitive object={clone} position={[5, 0, 39]} scale={[1.05, 1.25, 1.42]} />
+      <primitive object={clone} position={[5, 0, 39]} scale={[1.28, 1.48, 1.72]} />
       {/* Grand stadium plaza apron */}
-      <mesh position={[5, 0.04, 39]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <ringGeometry args={[86, 108, 48]} />
-        <meshStandardMaterial color="#cbd5e1" roughness={0.85} />
+      <mesh position={[5, 0.03, 39]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <ringGeometry args={[102, 134, 48]} />
+        <meshStandardMaterial color="#e2e8f0" roughness={0.82} />
       </mesh>
       {/* Stadium floodlight glow */}
-      <pointLight position={[5, 68, 39]} intensity={1.8} distance={260} color="#fff7ed" />
+      <pointLight position={[5, 86, 39]} intensity={2.4} distance={320} color="#fff7ed" />
     </group>
   )
 }
@@ -76,7 +76,7 @@ function SelectedPin({ selected }: { selected: Destination | null }) {
 function StadiumLabel({ visible, onClick }: { visible: boolean; onClick: () => void }) {
   if (!visible) return null
   return (
-    <Html position={[5, 68, 39]} center distanceFactor={165} zIndexRange={[8, 0]}>
+    <Html position={[5, 82, 39]} center distanceFactor={175} zIndexRange={[8, 0]}>
       <button type="button" className="map-label stadium-label" onClick={onClick}>
         WANKHEDE STADIUM
       </button>
@@ -250,30 +250,32 @@ export default memo(function TwinScene(props: Props) {
   return (
     <Canvas
       shadows
-      dpr={[1, 1.25]}
-      gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.94 }}
-      camera={{ position: [390, 590, 540], fov: 44, near: 0.1, far: 5000 }}
+      dpr={[1, 1.2]}
+      gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
+      camera={{ position: [390, 590, 540], fov: 44, near: 0.5, far: 4500 }}
       onCreated={({ gl }) => { gl.shadowMap.type = THREE.PCFSoftShadowMap }}
     >
-      <color attach="background" args={['#9db8c6']} />
-      <fog attach="fog" args={['#c4c9c4', 1100, 3400]} />
-      <Sky sunPosition={[170, 105, 100]} turbidity={5} rayleigh={0.9} mieCoefficient={0.004} />
-      <ambientLight intensity={0.48} />
-      <hemisphereLight args={['#eef4ff', '#7d735e', 0.65]} />
+      <color attach="background" args={['#b8d4e8']} />
+      <fog attach="fog" args={['#d8e6f0', 1200, 3400]} />
+      <Sky sunPosition={[140, 110, 220]} turbidity={3.5} rayleigh={0.7} mieCoefficient={0.003} />
+      <ambientLight intensity={0.78} />
+      <hemisphereLight args={['#ffffff', '#b8a98a', 1.05]} />
       <directionalLight
-        position={[230, 310, 170]}
-        intensity={1.55}
-        color="#fff2de"
+        position={[140, 260, 220]}
+        intensity={2.35}
+        color="#fff6e0"
         castShadow
         shadow-mapSize={[1024, 1024]}
-        shadow-camera-left={-900}
-        shadow-camera-right={900}
-        shadow-camera-top={900}
-        shadow-camera-bottom={-900}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.05}
+        shadow-camera-left={-750}
+        shadow-camera-right={750}
+        shadow-camera-top={750}
+        shadow-camera-bottom={-750}
         shadow-camera-near={50}
-        shadow-camera-far={1600}
+        shadow-camera-far={1400}
       />
-      <directionalLight position={[-160, 120, -130]} intensity={0.4} color="#dcecff" />
+      <directionalLight position={[-180, 140, -140]} intensity={0.75} color="#dbeafe" />
       <Suspense fallback={null}>
         <AssetLoader />
         <Ground features={features} visible={props.layers.green} />

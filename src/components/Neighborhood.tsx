@@ -102,7 +102,7 @@ function extractBuildings(features: any[]) {
         polygon.reduce((sum, point) => sum + point[0], 0) / polygon.length,
         polygon.reduce((sum, point) => sum + point[1], 0) / polygon.length,
       ]
-      if (Math.hypot(center[0], center[1]) > 950) continue
+      if (Math.hypot(center[0], center[1]) > 850) continue
       const estimate = estimatedFloors(feature, polygon)
       const rawHeight = Number.parseFloat(String(props.height ?? ''))
       const height = Number.isFinite(rawHeight) ? rawHeight : estimate.floors * 3.2
@@ -512,12 +512,12 @@ function createAsphaltTexture(): THREE.CanvasTexture {
   canvas.width = size
   canvas.height = size
   const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#333b44'
+  ctx.fillStyle = '#555e68'
   ctx.fillRect(0, 0, size, size)
   for (let i = 0; i < 650; i++) {
     const x = (i * 73) % size
     const y = (i * 41) % size
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)'
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)'
     ctx.fillRect(x, y, 2, 2)
   }
   const tex = new THREE.CanvasTexture(canvas)
@@ -538,11 +538,11 @@ function Roads({ features, visible }: { features: any[]; visible: boolean }) {
   if (!visible) return null
   return (
     <group name="osm-road-ribbons">
-      <mesh geometry={geometry.ballast} receiveShadow><meshStandardMaterial color="#8f8a7e" roughness={0.95} /></mesh>
-      <mesh geometry={geometry.asphalt} receiveShadow><meshStandardMaterial map={asphaltTex} color="#3a424c" roughness={0.86} metalness={0.05} /></mesh>
-      <mesh geometry={geometry.footpath} receiveShadow><meshStandardMaterial color="#cbd5e1" roughness={0.9} /></mesh>
-      <mesh geometry={geometry.markings}><meshStandardMaterial color="#f8fafc" roughness={0.65} emissive="#cbd5e1" emissiveIntensity={0.12} /></mesh>
-      <mesh geometry={geometry.rails}><meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.38} /></mesh>
+      <mesh geometry={geometry.ballast} receiveShadow><meshStandardMaterial color="#a69f91" roughness={0.92} /></mesh>
+      <mesh geometry={geometry.asphalt} receiveShadow><meshStandardMaterial map={asphaltTex} color="#636d78" roughness={0.78} metalness={0.04} /></mesh>
+      <mesh geometry={geometry.footpath} receiveShadow><meshStandardMaterial color="#e2e8f0" roughness={0.85} /></mesh>
+      <mesh geometry={geometry.markings}><meshStandardMaterial color="#ffffff" roughness={0.55} emissive="#e2e8f0" emissiveIntensity={0.25} /></mesh>
+      <mesh geometry={geometry.rails}><meshStandardMaterial color="#7b8794" metalness={0.65} roughness={0.35} /></mesh>
     </group>
   )
 }
@@ -572,9 +572,9 @@ function Ground({ features, visible }: { features: any[]; visible: boolean }) {
   useEffect(() => () => { areas.green.dispose(); areas.built.dispose() }, [areas])
   return (
     <group name="city-ground">
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.35, 0]} receiveShadow>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.4, 0]} receiveShadow>
         <planeGeometry args={[3600, 3600]} />
-        <meshStandardMaterial color="#27323f" roughness={1} />
+        <meshStandardMaterial color="#d4cdbf" roughness={0.95} />
       </mesh>
       {visible && areas.green.attributes.position?.count ? (
         <mesh geometry={areas.green} position={[0, 0.005, 0]} receiveShadow>
