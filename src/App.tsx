@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CameraNavigation, CameraNavigationSetup, type PhoneStartPosition } from './components/CameraNavigation'
 import TwinScene from './components/TwinScene'
 import { getDestinations, project, STADIUM, unproject } from './geo'
+import { getNextRouteTurn, matchRouteProgress } from './navigation'
 import { buildLocalRoute, buildStepsFromPoints, requestWalkingRoute } from './routing'
 import type { Destination, GpsFix, LayersState, RouteResult, ViewMode } from './types'
 
@@ -219,6 +220,35 @@ function CompassButton({ onReset }: { onReset: () => void }) {
   )
 }
 
+function StreetRouteHud({ route, destinationName }: { route: RouteResult; destinationName: string }) {
+  const [pos, setPos] = useState<[number, number]>(() => project(STADIUM.lon, STADIUM.lat))
+  useEffect(() => {
+    const onCam = (e: Event) => {
+      const d = (e as CustomEvent<{ lon: number; lat: number }>).detail
+      if (d) setPos(project(d.lon, d.lat))
+    }
+    window.addEventListener('twin-camera', onCam)
+    return () => window.removeEventListener('twin-camera', onCam)
+  }, [])
+
+  const xzPoints = useMemo(() => route.points.map(([lon, lat]) => project(lon, lat)), [route])
+  const match = useMemo(() => matchRouteProgress(pos, xzPoints), [pos, xzPoints])
+  const nextTurn = useMemo(() => (match ? getNextRouteTurn(xzPoints, match) : null), [xzPoints, match])
+  const remaining = match ? Math.round(match.remainingMeters) : Math.round(route.distance)
+
+  return (
+    <div className="street-nav-hud">
+      <div className="street-nav-badge">GPS</div>
+      <div className="street-nav-info">
+        <strong>{nextTurn?.instruction ?? 'Follow blue route'}</strong>
+        <small>
+          To {destinationName} · {remaining >= 1000 ? `${(remaining / 1000).toFixed(2)} km` : `${remaining} m`} left
+        </small>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const [geojson, setGeojson] = useState<any>(null)
   const [loadError, setLoadError] = useState('')
@@ -253,6 +283,7 @@ export default function App() {
     buildings: true,
     roads: true,
     green: true,
+    satellite: true,
     labels: true,
     routes: true,
   })
@@ -401,7 +432,7 @@ export default function App() {
       )
       setRoute({
         points: gh.points,
-        distance: gh.totalDistanceMeters,
+        distance: Math.round(gh.totalDistanceMeters),
         durationMs: gh.durationMs,
         steps: gh.steps,
         source: 'graphhopper',
@@ -838,6 +869,7 @@ export default function App() {
           </div>
           {(
             [
+              ['satellite', 'Satellite Imagery Ground'],
               ['green', 'Ground & Greenery'],
               ['buildings', '3D Buildings'],
               ['roads', 'Roads & Sidewalks'],
@@ -882,6 +914,7 @@ export default function App() {
                 <div><kbd>W A S D</kbd> — Walk</div>
                 <div><kbd>Mouse</kbd> — Look around</div>
                 <div><kbd>Shift</kbd> — Sprint</div>
+                <div><kbd>Space</kbd> — Jump</div>
                 <div><kbd>M</kbd> — Toggle minimap</div>
                 <div><kbd>V</kbd> — Switch camera</div>
                 <div><kbd>ESC</kbd> — Release mouse</div>
@@ -953,8 +986,12 @@ export default function App() {
       {mode === 'street' && (
         <div className="walk-hint">
           <strong>Street Walk</strong>
-          <span>Click scene to look · W A S D to move · Shift to sprint · V for Aerial</span>
+          <span>Click scene to look · W A S D to move · Shift sprint · Space jump · V Aerial</span>
         </div>
+      )}
+
+      {mode === 'street' && route && (
+        <StreetRouteHud route={route} destinationName={selected?.name ?? 'Wankhede Stadium'} />
       )}
 
       <Minimap
