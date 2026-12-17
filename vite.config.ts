@@ -98,4 +98,15 @@ function graphHopperDevPlugin() {
 
 export default defineConfig({
   plugins: [react(), graphHopperDevPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (id.includes('node_modules/three/') || id.includes('node_modules/@react-three/')) {
+            return 'vendor-three'
+          }
+        },
+      },
+    },
+  },
 })
