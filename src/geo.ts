@@ -146,7 +146,7 @@ export function getDestinations(features: any[]): Destination[] {
     if (!center) continue
     const [x, z] = project(center[0], center[1])
     const dist = Math.hypot(x, z)
-    if (dist > 1550) continue
+    if (dist > 1050 && info.kind !== 'station') continue
 
     seenNames.add(key)
     const levels = Number.parseFloat(String(p['building:levels'] ?? ''))

@@ -38,6 +38,7 @@ export type LayersState = {
   buildings: boolean
   roads: boolean
   green: boolean
+  satellite: boolean
   labels: boolean
   routes: boolean
 }
